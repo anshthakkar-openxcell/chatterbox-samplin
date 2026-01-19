@@ -33,82 +33,117 @@ def format_time(seconds):
     seconds = seconds % 60
     return f"{minutes} minute{'s' if minutes != 1 else ''} {seconds:.1f} seconds"
 
+def smart_chunk_text(text, max_chars=140):
+    """
+    Semantic Recursive Chunker: 
+    Prioritizes splitting at Paragraphs (\n), then Sentences (.!?), then Clauses (,;).
+    Ensures no chunk exceeds 140 chars to keep audio crisp.
+    """
+    # 1. Split into paragraphs
+    paragraphs = text.split('\n')
+    all_chunks = []
 
-def smart_chunk_text(text, max_words=40):
-    """
-    Intelligently chunk text based on sentence boundaries and word count.
-    Accumulates sentences to maximize chunk size up to max_words.
-    Supports all languages including CJK (Chinese, Japanese, Korean).
-    """
-    # Detect if text contains CJK characters (Chinese, Japanese, Korean)
-    def has_cjk(text):
-        return bool(re.search(r'[\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af]', text))
-    
-    is_cjk = has_cjk(text)
-    
-    # Enhanced sentence pattern supporting multiple languages
-    # Includes: . ! ? (Western), 。！？ (CJK), । (Hindi), ؟ (Arabic)
-    sentence_pattern = r'(?<=[.!?。！？।؟])\s*|\n+'
-    sentences = re.split(sentence_pattern, text)
-    
-    chunks = []
-    current_chunk = []
-    current_count = 0
-    
-    for sentence in sentences:
-        sentence = sentence.strip()
-        if not sentence:
-            continue
+    for para in paragraphs:
+        if not para.strip(): continue
         
-        # Count words (space-separated) or characters (CJK)
-        if is_cjk:
-            sentence_count = len(re.sub(r'\s+', '', sentence))
-        else:
-            sentence_count = len(sentence.split())
+        # 2. Split into sentences (keeping the punctuation)
+        # Regex explanation: (?<=[.!?]) means "split AFTER these, but don't delete them"
+        sentences = re.split(r'(?<=[.!?。！？।])\s+', para)
         
-        # Check if adding this sentence exceeds the limit
-        if current_count + sentence_count > max_words:
-            # If current chunk is not empty, save it
-            if current_chunk:
-                chunks.append(' '.join(current_chunk) if not is_cjk else ''.join(current_chunk))
-                current_chunk = []
-                current_count = 0
-            
-            # If the single sentence itself is longer than max_words, we must split it
-            if sentence_count > max_words:
-                # Split at commas/semicolons: , ; (Western), ，、； (CJK), ، (Arabic)
-                sub_parts = re.split(r'[,;،、；،]\s*', sentence)
-                for part in sub_parts:
-                    part = part.strip()
-                    if not part:
-                        continue
-                    
-                    if is_cjk:
-                        part_count = len(re.sub(r'\s+', '', part))
-                    else:
-                        part_count = len(part.split())
-                    
-                    if current_count + part_count > max_words and current_chunk:
-                        chunks.append(' '.join(current_chunk) if not is_cjk else ''.join(current_chunk))
-                        current_chunk = [part]
-                        current_count = part_count
-                    else:
-                        current_chunk.append(part)
-                        current_count += part_count
+        for sentence in sentences:
+            # If sentence is already short enough, keep it whole
+            if len(sentence) <= max_chars:
+                all_chunks.append(sentence.strip())
             else:
-                # Sentence fits in a new chunk
-                current_chunk.append(sentence)
-                current_count += sentence_count
-        else:
-            # Sentence fits in current chunk
-            current_chunk.append(sentence)
-            current_count += sentence_count
+                # 3. Recursive Split: If sentence is too long, split at commas/clauses
+                clauses = re.split(r'(?<=[,;，；])\s+', sentence)
+                curr_buffer = ""
+                for clause in clauses:
+                    if len(curr_buffer) + len(clause) < max_chars:
+                        curr_buffer += " " + clause
+                    else:
+                        if curr_buffer: all_chunks.append(curr_buffer.strip())
+                        curr_buffer = clause
+                if curr_buffer: 
+                    all_chunks.append(curr_buffer.strip())
+                
+    return [c for c in all_chunks if c]
+
+# def smart_chunk_text(text, max_words=40):
+#     """
+#     Intelligently chunk text based on sentence boundaries and word count.
+#     Accumulates sentences to maximize chunk size up to max_words.
+#     Supports all languages including CJK (Chinese, Japanese, Korean).
+#     """
+#     # Detect if text contains CJK characters (Chinese, Japanese, Korean)
+#     def has_cjk(text):
+#         return bool(re.search(r'[\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af]', text))
     
-    # Add remaining chunk
-    if current_chunk:
-        chunks.append(' '.join(current_chunk) if not is_cjk else ''.join(current_chunk))
+#     is_cjk = has_cjk(text)
     
-    return chunks if chunks else [text]
+#     # Enhanced sentence pattern supporting multiple languages
+#     # Includes: . ! ? (Western), 。！？ (CJK), । (Hindi), ؟ (Arabic)
+#     sentence_pattern = r'(?<=[.!?。！？।؟])\s*|\n+'
+#     sentences = re.split(sentence_pattern, text)
+    
+#     chunks = []
+#     current_chunk = []
+#     current_count = 0
+    
+#     for sentence in sentences:
+#         sentence = sentence.strip()
+#         if not sentence:
+#             continue
+        
+#         # Count words (space-separated) or characters (CJK)
+#         if is_cjk:
+#             sentence_count = len(re.sub(r'\s+', '', sentence))
+#         else:
+#             sentence_count = len(sentence.split())
+        
+#         # Check if adding this sentence exceeds the limit
+#         if current_count + sentence_count > max_words:
+#             # If current chunk is not empty, save it
+#             if current_chunk:
+#                 chunks.append(' '.join(current_chunk) if not is_cjk else ''.join(current_chunk))
+#                 current_chunk = []
+#                 current_count = 0
+            
+#             # If the single sentence itself is longer than max_words, we must split it
+#             if sentence_count > max_words:
+#                 # Split at commas/semicolons: , ; (Western), ，、； (CJK), ، (Arabic)
+#                 sub_parts = re.split(r'[,;،、；،]\s*', sentence)
+#                 for part in sub_parts:
+#                     part = part.strip()
+#                     if not part:
+#                         continue
+                    
+#                     if is_cjk:
+#                         part_count = len(re.sub(r'\s+', '', part))
+#                     else:
+#                         part_count = len(part.split())
+                    
+#                     if current_count + part_count > max_words and current_chunk:
+#                         chunks.append(' '.join(current_chunk) if not is_cjk else ''.join(current_chunk))
+#                         current_chunk = [part]
+#                         current_count = part_count
+#                     else:
+#                         current_chunk.append(part)
+#                         current_count += part_count
+#             else:
+#                 # Sentence fits in a new chunk
+#                 current_chunk.append(sentence)
+#                 current_count += sentence_count
+#         else:
+#             # Sentence fits in current chunk
+#             current_chunk.append(sentence)
+#             current_count += sentence_count
+    
+#     # Add remaining chunk
+#     if current_chunk:
+#         chunks.append(' '.join(current_chunk) if not is_cjk else ''.join(current_chunk))
+    
+#     return chunks if chunks else [text]
 
 
 def generate_speech(text, voice_name, exaggeration, temperature, seed_num, cfgw, min_p, top_p, repetition_penalty):
@@ -179,8 +214,22 @@ def generate_speech(text, voice_name, exaggeration, temperature, seed_num, cfgw,
         yield 90, None, "Finalizing audio..."
         
         # Concatenate audio chunks
+        # if len(generated_wavs) > 1:
+        #     full_wav = torch.cat(generated_wavs, dim=-1)
         if len(generated_wavs) > 1:
-            full_wav = torch.cat(generated_wavs, dim=-1)
+            final_segments = []
+            # 0.15s is the perfect 'micro-breath' for human flow
+            silence_duration = 0.15 
+            # Create silence tensor on the same device as the audio
+            silence = torch.zeros(1, int(model.sr * silence_duration)).to(DEVICE)
+            
+            for i, wav in enumerate(generated_wavs):
+                final_segments.append(wav)
+                # Add a gap between every chunk EXCEPT the last one
+                if i < len(generated_wavs) - 1:
+                    final_segments.append(silence)
+                    
+            full_wav = torch.cat(final_segments, dim=-1)
         else:
             full_wav = generated_wavs[0]
         
@@ -267,8 +316,22 @@ def generate_multilingual_speech(text, voice_name, language_code, exaggeration, 
         yield 90, None, "Finalizing audio..."
         
         # Concatenate audio chunks
+        # if len(generated_wavs) > 1:
+        #     full_wav = torch.cat(generated_wavs, dim=-1)
         if len(generated_wavs) > 1:
-            full_wav = torch.cat(generated_wavs, dim=-1)
+            final_segments = []
+            # 0.15s is the perfect 'micro-breath' for human flow
+            silence_duration = 0.15 
+            # Create silence tensor on the same device as the audio
+            silence = torch.zeros(1, int(model.sr * silence_duration)).to(DEVICE)
+            
+            for i, wav in enumerate(generated_wavs):
+                final_segments.append(wav)
+                # Add a gap between every chunk EXCEPT the last one
+                if i < len(generated_wavs) - 1:
+                    final_segments.append(silence)
+                    
+            full_wav = torch.cat(final_segments, dim=-1)
         else:
             full_wav = generated_wavs[0]
         
